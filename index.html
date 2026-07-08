@@ -556,9 +556,63 @@
             /* Increase tap target size for mobile */
             button { min-height: 48px; min-width: 48px; }
         }
+
+        /* Lock Screen */
+        #lockScreenModal {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 31, 63, 0.95);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 3000;
+        }
+        .lock-content {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 40px;
+            border-radius: 20px;
+            text-align: center;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(255,255,255,0.2);
+            color: white;
+            max-width: 90%;
+            width: 350px;
+        }
+        .lock-content h2 { margin-top: 0; color: #FFD700; }
+        .passcode-input {
+            width: 100%;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 10px;
+            border: 2px solid #FFD700;
+            background: rgba(0,0,0,0.3);
+            color: #FFD700;
+            font-size: 2em;
+            text-align: center;
+            letter-spacing: 10px;
+            outline: none;
+        }
+        .passcode-error {
+            color: #ff4d4d;
+            height: 20px;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
     </style>
 </head>
 <body>
+
+    <!-- Lock Screen Modal -->
+    <div id="lockScreenModal">
+        <div class="lock-content">
+            <h2>🔒 App Locked</h2>
+            <p>Enter your 4-6 digit passcode.</p>
+            <div class="passcode-error" id="passcodeError"></div>
+            <input type="password" inputmode="numeric" pattern="[0-9]*" id="lockPasscode" class="passcode-input" maxlength="6">
+        </div>
+    </div>
 
     <!-- Setup Modal -->
     <div id="setupModal">
@@ -571,6 +625,11 @@
             <div class="setup-group">
                 <label for="setupAge">Child's Age:</label>
                 <input type="number" id="setupAge" placeholder="e.g. 6" min="0" max="150" required>
+            </div>
+            <div class="setup-group">
+                <label for="setupPasscode">Homescreen Passcode:</label>
+                <input type="password" inputmode="numeric" pattern="[0-9]*" id="setupPasscode" placeholder="Optional (4-6 digits)" maxlength="6">
+                <small style="display:block; margin-top:5px; font-size:0.8em; color:rgba(255,255,255,0.7);">Only required when launching from device homescreen.</small>
             </div>
             
             <h3>Accounts</h3>
@@ -692,6 +751,7 @@
             version: 4, // schema version for migrations
             name: '',
             age: 6,
+            passcode: '',
             accounts: [],
             history: {}
         };
@@ -732,6 +792,7 @@
             if (!saved.version) saved.version = 1;
             if (!saved.accounts) saved.accounts = [];
             if (!saved.history) saved.history = {};
+            if (!saved.hasOwnProperty('passcode')) saved.passcode = '';
             
             // Clean legacy accounts (remove icon string from state, guarantee type)
             saved.accounts = saved.accounts.map(acc => ({
@@ -752,13 +813,28 @@
             return saved;
         }
 
+        function checkPasscodeAndLoad() {
+            const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+            if (isStandalone && appState.passcode && appState.passcode.length >= 4) {
+                document.getElementById('setupModal').style.display = 'none';
+                document.getElementById('dashboardContent').style.display = 'none';
+                document.getElementById('lockScreenModal').style.display = 'flex';
+                document.getElementById('lockPasscode').value = '';
+                document.getElementById('passcodeError').textContent = '';
+                document.getElementById('lockPasscode').focus();
+            } else {
+                document.getElementById('lockScreenModal').style.display = 'none';
+                document.getElementById('dashboardContent').style.display = 'block';
+                renderDashboard();
+            }
+        }
+
         function loadState() {
             let saved = safeGetStorage(STORAGE_KEY);
             if (saved && saved.accounts && saved.accounts.length > 0) {
                 appState = migrateState(saved);
                 document.getElementById('setupModal').style.display = 'none';
-                document.getElementById('dashboardContent').style.display = 'block';
-                renderDashboard();
+                checkPasscodeAndLoad();
             } else {
                 showSetup();
             }
@@ -774,6 +850,7 @@
             
             document.getElementById('setupName').value = appState.name || '';
             document.getElementById('setupAge').value = appState.age || 6;
+            document.getElementById('setupPasscode').value = appState.passcode || '';
             
             const list = document.getElementById('setupAccountsList');
             list.innerHTML = '';
@@ -840,7 +917,13 @@
         function saveSetup() {
             const name = document.getElementById('setupName').value.trim();
             const age = parseInt(document.getElementById('setupAge').value) || 6;
+            const passcode = document.getElementById('setupPasscode').value.trim();
             
+            if (passcode && !/^\d{4,6}$/.test(passcode)) {
+                alert("Passcode must be 4 to 6 digits, or leave blank to disable. 🔒");
+                return;
+            }
+
             if (!name) { 
                 alert("Please enter a name. 😊"); 
                 return; 
@@ -853,6 +936,7 @@
             
             appState.name = name;
             appState.age = age;
+            appState.passcode = passcode;
             // Ensure schema version is stamped on every save
             appState.version = 4;
             
@@ -1230,7 +1314,7 @@
         }
 
         function contactUs() {
-            window.location.href = 'mailto:admin@taittfin.com';
+            window.location.href = 'mailto:admin@taittfin.net';
         }
 
         function hardReset() {
@@ -1267,6 +1351,22 @@
 
             document.getElementById('setupAge').addEventListener('keypress', function(e) {
                 if (e.key === 'Enter') document.getElementById('saveSetupBtn').click();
+            });
+
+            document.getElementById('lockPasscode').addEventListener('input', function(e) {
+                const val = e.target.value;
+                if (val.length >= appState.passcode.length) {
+                    if (val === appState.passcode) {
+                        document.getElementById('passcodeError').textContent = '';
+                        e.target.value = '';
+                        document.getElementById('lockScreenModal').style.display = 'none';
+                        document.getElementById('dashboardContent').style.display = 'block';
+                        renderDashboard();
+                    } else {
+                        document.getElementById('passcodeError').textContent = 'Incorrect passcode';
+                        e.target.value = '';
+                    }
+                }
             });
 
             // Initialize the app
