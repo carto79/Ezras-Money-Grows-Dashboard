@@ -1,11 +1,11 @@
 // Ezra's Money Grows Dashboard — Service Worker v4.0.0
 const CACHE_NAME = 'ezra-dashboard-v4';
 
-// Assets to cache for offline use
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './manifest.json',
+  './favicon.png',
   './assets/gold-t.svg',
   './assets/icon.svg',
   './assets/icon-512.jpg',
